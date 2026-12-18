@@ -1,0 +1,37 @@
+name: Publish signed Felt Lab APK
+on:
+  push:
+    branches: [main]
+    paths: ['FeltLab.apk','version.txt','.github/workflows/release.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify Android signature and version
+        run: |
+          set -eu
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1 | xargs dirname)
+          "$tools/apksigner" verify --print-certs FeltLab.apk > cert.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: e0b0d4a7953a87cf3e1c0a1c8a78d1e95641c62ab0132bb32251a92fe24f904e' cert.txt
+          version=$(cat version.txt)
+          [[ "$version" =~ ^[0-9]+[.][0-9]+([.][0-9]+)?$ ]]
+          "$tools/aapt2" dump badging FeltLab.apk > package.txt
+          grep -F "package: name='app.feltlab.offline'" package.txt | grep -F "versionName='$version'"
+      - name: Publish and verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          tag="v$(cat version.txt)"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" FeltLab.apk --target "$GITHUB_SHA" --title "Felt Lab $tag" --notes "Signed Android update. Install over the existing app. Checks GitHub for updates on launch. SHA-256 $(sha256sum FeltLab.apk | cut -d' ' -f1)"
+          fi
+          gh release download "$tag" -p FeltLab.apk -D verify
+          cmp FeltLab.apk verify/FeltLab.apk
+          test "$(gh api repos/$GITHUB_REPOSITORY/releases/latest --jq .tag_name)" = "$tag"
