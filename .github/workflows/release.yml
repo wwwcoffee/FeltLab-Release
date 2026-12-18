@@ -15,9 +15,13 @@ jobs:
           persist-credentials: false
       - name: Verify Android signature and version
         run: |
-          set -eu
-          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1 | xargs dirname)
-          "$tools/apksigner" verify --print-certs FeltLab.apk > cert.txt
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then
+            manager=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -1)
+            "$manager" --sdk_root="$ANDROID_HOME" "build-tools;35.0.0"
+          fi
+          "$tools/apksigner" verify --print-certs FeltLab.apk | tee cert.txt
           grep -Fx 'Signer #1 certificate SHA-256 digest: e0b0d4a7953a87cf3e1c0a1c8a78d1e95641c62ab0132bb32251a92fe24f904e' cert.txt
           version=$(cat version.txt)
           [[ "$version" =~ ^[0-9]+[.][0-9]+([.][0-9]+)?$ ]]
